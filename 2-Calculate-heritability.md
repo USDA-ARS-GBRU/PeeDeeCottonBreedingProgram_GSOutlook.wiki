@@ -171,6 +171,11 @@ for trait_yloc in data_dict.keys():
 # Multi-Environment
 See [Jim's GitHub](https://github.com/ncsumaize/Heritability_SAS/blob/master/MultiEnvironLatticeHeritability.sas) for better documentation on this code.
 
+Run all the SAS files:
+```bash
+for f in *OVERALL_*.sas; do echo "$f";  /usr/local/SASHome/SASFoundation/9.4/bin/sas_en "$f"; done
+```
+
 SAS code that has values filled in:
 ```sas
 /*  INSERTTRAIT = the trait name
