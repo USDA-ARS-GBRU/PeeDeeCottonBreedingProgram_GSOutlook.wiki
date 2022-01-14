@@ -11,6 +11,9 @@ I generated a SAS code file for each of the trait-environments. Here I provide t
 for f in *YEARLOC_*.sas; do echo "$f";  /usr/local/SASHome/SASFoundation/9.4/bin/sas_en "$f"; done
 ```
 
+# Multi-Environment
+See [Jim's GitHub](https://github.com/ncsumaize/Heritability_SAS/blob/master/MultiEnvironLatticeHeritability.sas) for better documentation on this code.
+
 SAS code that has values filled in:
 ```sas
 /*  INSERTTRAIT = the trait name
@@ -135,7 +138,50 @@ run;
 quit;
 ```
 
-# Multi-Environment
-See [Jim's GitHub](https://github.com/ncsumaize/Heritability_SAS/blob/master/MultiEnvironLatticeHeritability.sas) for better documentation on this code.
+Python code to generate the individual SAS inputs:
+```
+# -*- coding: utf-8 -*-
+"""
+Created on Thu Jan 13 13:29:02 2022
+
+@author: grant
+"""
+
+# read in the template file
+with open("herit_OVERALL-TEMPLATE_linux.sas", "r") as infile:
+    inlines = infile.readlines()
+
+# make a dictionary that has all of these values
+data_dict = dict()
+
+# now read in the data file
+with open("overall.info", "r") as infile:
+    for line in infile.readlines():
+        line = line.rstrip().split("\t")
+        trait = line[0]
+        e = line[1]
+        r = line[2]
+        leavout = line[3]
+        data_dict[trait] = tuple([e, r, leavout])
+
+# now go through the file and replace the values we want to
+for trait in data_dict.keys():
+    print(trait)
+    with open("herit_OVERALL_" + trait + ".sas", "w") as outfile:
+        this_lines = inlines
+        # find the values we want to replace
+        # need to figure out what THISLINE should be
+        if data_dict[trait][2] == "('')":
+            filt_cond = 'trait = "' + trait + '"'
+        else:
+            filt_cond = 'trait = "' + trait + '"' + " AND NOT (UNIFORM_ID in " \
+                + data_dict[trait][2] + ")"
+        for line in this_lines:
+            line = line.replace("INSERTTRAIT", trait)
+            line = line.replace("THISLINE", filt_cond)
+            line = line.replace("val_e", data_dict[trait][0])
+            line = line.replace("val_r", data_dict[trait][1])
+            outfile.write(line)
+```
 
 # Pooling the output files
