@@ -296,7 +296,7 @@ quit;
 ```
 
 Python code to generate the individual SAS inputs:
-```
+```python
 # -*- coding: utf-8 -*-
 """
 Created on Thu Jan 13 13:29:02 2022
