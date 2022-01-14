@@ -1,0 +1,1 @@
+5 Get GS + GWAS model
