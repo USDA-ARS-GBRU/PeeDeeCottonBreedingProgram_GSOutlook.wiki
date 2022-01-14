@@ -469,3 +469,87 @@ for trait in data_dict.keys():
 ```
 
 # Pooling the output files
+The output files can be combined in R:
+
+```r
+setwd("//wsl.localhost/Ubuntu2/home/grant/heret/")
+library(tidyverse)
+
+# read in the name of phenos
+allPheno <- read.csv("alldata_formatted_long.csv", na.strings = ".") %>%
+  filter(., !is.na(var))
+
+names.overall <- unique(allPheno$trait)
+
+names.yearloc <- allPheno %>% distinct(., YEARLOC, trait)
+
+names.yearloc <- with(names.yearloc, paste0(YEARLOC, "_", trait))
+
+# now find the appropriate files
+overall.out <- data.frame("trait" = names.overall,
+                          "H_family" = numeric(length = length(names.overall)),
+                          "H_family_SE" = numeric(length = length(names.overall)),
+                          "H_plot" = numeric(length = length(names.overall)),
+                          "H_plot_SE" = numeric(length = length(names.overall)))
+
+yearloc.out <- data.frame("yearloc_trait" = names.yearloc,
+                          "H_family" = numeric(length = length(names.yearloc)),
+                          "H_family_SE" = numeric(length = length(names.yearloc)),
+                          "H_plot" = numeric(length = length(names.yearloc)),
+                          "H_plot_SE" = numeric(length = length(names.yearloc)))
+
+# grab the values by trait
+for (rown in 1:nrow(overall.out)) {
+  trait <- overall.out[rown, "trait"]
+  H_family <- read.csv(paste0("./overall/", trait, "_fam_H.csv")) %>% unlist
+  H_family_SE <- read.csv(paste0("./overall/", trait, "_fam_SE.csv")) %>% unlist
+  
+  H_plot <- read.csv(paste0("./overall/", trait, "_plot_H.csv")) %>% unlist
+  H_plot_SE <- read.csv(paste0("./overall/", trait, "_plot_SE.csv")) %>% unlist
+  
+  overall.out[rown, "H_family"] <- H_family
+  overall.out[rown, "H_family_SE"] <- H_family_SE
+  overall.out[rown, "H_plot"] <- H_plot
+  overall.out[rown, "H_plot_SE"] <- H_plot_SE
+}
+
+# grab the values by yearloc_trait
+for (rown in 1:nrow(yearloc.out)) {
+  yloc_trait <- yearloc.out[rown, "yearloc_trait"]
+  
+  # the heritability file is not created if the genotyping variance is too low
+  if (!paste0(yloc_trait, "_fam_H.csv") %in% list.files("./yearloc")) {
+    yearloc.out[rown, "H_family"] <- NA
+    yearloc.out[rown, "H_family_SE"] <- NA
+    yearloc.out[rown, "H_plot"] <- NA
+    yearloc.out[rown, "H_plot_SE"] <- NA
+    next
+  }
+  H_family <- read.csv(paste0("./yearloc/", yloc_trait, "_fam_H.csv")) %>% unlist
+  H_family_SE <- read.csv(paste0("./yearloc/", yloc_trait, "_fam_SE.csv")) %>% unlist
+  
+  H_plot <- read.csv(paste0("./yearloc/", yloc_trait, "_plot_H.csv")) %>% unlist
+  H_plot_SE <- read.csv(paste0("./yearloc/", yloc_trait, "_plot_SE.csv")) %>% unlist
+  
+  yearloc.out[rown, "H_family"] <- H_family
+  yearloc.out[rown, "H_family_SE"] <- H_family_SE
+  yearloc.out[rown, "H_plot"] <- H_plot
+  yearloc.out[rown, "H_plot_SE"] <- H_plot_SE
+}
+
+# now save these two tables
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/calcMeans")
+write.table(overall.out,
+            "heret_overall.txt",
+            row.names = FALSE,
+            col.names = TRUE,
+            quote = FALSE,
+            sep = "\t")
+
+write.table(yearloc.out,
+            "heret_yearloc.txt",
+            row.names = FALSE,
+            col.names = TRUE,
+            quote = FALSE,
+            sep = "\t")
+```
