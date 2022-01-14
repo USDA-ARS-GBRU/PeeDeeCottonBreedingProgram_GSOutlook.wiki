@@ -1,4 +1,4 @@
-The process is largely the same as the regular GS model, with an additional matrix of fixed effects included. Separate scripts can be generated using the same process for the no fixed effects modle
+The process is largely the same as the regular GS model, with an additional matrix of fixed effects included. Separate scripts can be generated using the same process for the no fixed effects model.
 
 ```r
 library(BGLR)
