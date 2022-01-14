@@ -1,4 +1,4 @@
-4 Get base GS model
+The GBLUP model is fit with BGLR.
 
 ```r
 library(BGLR)
@@ -87,4 +87,53 @@ run_BGLR <- function(CV) {
 mclapply(X = args[1]:args[2],
          FUN = run_BGLR,
          m)
+```
+
+To make this process faster, the job is submitted to a compute cluster (this takes 1 min to run on CERES):
+
+```bash
+#!/bin/bash
+
+#SBATCH --time=1:00:00   # walltime limit (HH:MM:SS)
+#SBATCH --nodes=1   # number of nodes
+#SBATCH --ntasks-per-node=8   # 2 processor core(s) per node X 2 threads per core
+#SBATCH --mem=8G   # maximum memory per node
+#SBATCH --partition=short    # standard node(s)
+#SBATCH --job-name="BGLR_XXX"
+#SBATCH --mail-user=gtbillin@ncsu.edu   # email address
+#SBATCH --mail-type=BEGIN
+#SBATCH --mail-type=END
+#SBATCH --mail-type=FAIL
+#SBATCH --output="slurm-%j.out" # job standard output file (%j replaced by job id)
+#SBATCH --error="slurm-%j.out" # job standard error file (%j replaced by job id)
+
+source /etc/profile.d/00-modulepath.sh
+
+cd /lustre/project/gbru/gbru_fy17_005/grant/
+date
+
+# LOAD MODULES, INSERT CODE, AND RUN YOUR PROGRAMS HERE
+module load r/4.0.3
+
+Rscript runBGLR_HPC.R XXX > R.out
+```
+
+The jobs are generated with the following python script:
+
+```python
+# make jobs
+
+import sys
+
+with open("BGLRxTemplate.sh", "r") as infile:
+    inf = infile.read()
+
+names = ["1 8", "9 16", "17 24", "25 32", "33 40", "41 48", "49 56", "57 64", "65 72", "73 80", "81 88", "89 96", "97 100"
+]
+
+
+for n in names:
+    txt = inf.replace("XXX", n)
+    with open("./jobs/BGLR_"+n.replace(" ", "-")+".sh", "w", newline = "\n") as outfile:
+        outfile.write(txt)
 ```
