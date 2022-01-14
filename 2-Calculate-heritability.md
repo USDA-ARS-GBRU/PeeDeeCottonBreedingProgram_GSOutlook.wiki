@@ -1,6 +1,128 @@
 Here, heritability is calculated using a modified version of Jim Holland's code.
 
 # Calculate harmonic mean of environments and replicates
+We need the number of replicates for single environment; and number of environments and total number of replicates; all per genotype. Harmonic means are used to get rid of issues caused by missing data.
+
+```r
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/calcMeans")
+
+library(tidyverse)
+
+# import data
+dat <- read.csv("alldata_formatted_long.csv",
+                na.strings = ".")
+
+out_dat <- data.frame("trait" = unique(dat$trait),
+                      "e" = numeric(length(unique(dat$trait))),
+                      "r" = numeric(length(unique(dat$trait))),
+                      "rm" = character(length(unique(dat$trait))))
+rownames(out_dat) <- unique(dat$trait)
+
+for (this.trait in unique(dat$trait)) {
+  dat.sub <- subset(dat, trait == this.trait)
+  
+  # go through and figure out how max number of environments
+  maxn <- dat.sub %>% filter(., !is.na(var)) %>%
+    select(., UNIFORM_ID, YEARLOC) %>%
+    distinct() %>%
+    group_by(., UNIFORM_ID) %>%
+    summarize(., n = n()) %>%
+    {.$n} %>% max
+  
+  # now find if there are any genotypes with this n or less
+  # need observations from every environment...
+  # figure out if any lines occur in < n environments
+  torm <- dat.sub %>% filter(., !is.na(var)) %>%
+    select(., UNIFORM_ID, YEARLOC) %>%
+    distinct() %>%
+    group_by(., UNIFORM_ID) %>%
+    summarize(., n = n()) %>%
+    filter(., n < maxn) %>%
+    {.$UNIFORM_ID}
+  
+  # also remove any that are ALL na
+  allnas <- dat.sub %>% group_by(., UNIFORM_ID) %>%
+    filter(., all(is.na(var))) %>%
+    {.$UNIFORM_ID}
+  
+  torm <- unique(c(allnas, torm))
+  
+  torm <- paste0("('", paste(torm, collapse = "' '"), "')")
+  
+  # find e for this trait
+  # this is e: harmonic mean of environments each line is tested in
+  e <- dat.sub %>% filter(., !is.na(var)) %>%
+    select(., UNIFORM_ID, YEARLOC) %>%
+    distinct() %>% 
+    group_by(., UNIFORM_ID) %>% 
+    summarize(., n = n()) %>%
+    {1/.$n} %>% {1/mean(.)}
+  
+  # this is r: harmonic mean of obs/line
+  r <- dat.sub %>% filter(., !is.na(var)) %>%
+    select(., UNIFORM_ID, YEARLOC) %>%
+    group_by(., UNIFORM_ID) %>% 
+    summarize(., n = n()) %>%
+    {1/.$n} %>% {1/mean(.)}
+  
+  out_dat[this.trait, "rm"] <- torm
+  out_dat[this.trait, "e"]  <- round(e, 2)
+  out_dat[this.trait, "r"]  <- round(r, 2)
+}
+
+# now, the situation is slightly different for the individual traits
+# want to calculate harmonic mean of replicates per line
+# need to get all combinations of traits and environments
+dat %>% filter(., !is.na(var)) %>%
+  select(YEARLOC, trait) %>%
+  distinct -> combns
+
+# now attatch the two additional columns we need: 
+combns$r  <- numeric(length(nrow(combns)))
+combns$rm <- character(length(nrow(combns)))
+
+# now iterate over each of these...
+for (rown in 1:nrow(combns)) {
+  this.trait <- combns[rown, "trait"]
+  this.env   <- combns[rown, "YEARLOC"]
+  
+  dat.sub <- subset(dat, trait == this.trait & YEARLOC == this.env)
+  
+  # figure out average number of replicates
+  # remove those lines with 0 replicates
+  # also remove any that are ALL na
+  allnas <- dat.sub %>% group_by(., UNIFORM_ID) %>%
+    filter(., all(is.na(var))) %>%
+    {.$UNIFORM_ID}
+  
+  torm <- paste0("('", paste(unique(allnas), collapse = "' '"), "')")
+  
+  r <- dat.sub %>% filter(., !is.na(var)) %>%
+    select(., UNIFORM_ID, REP) %>%
+    group_by(., UNIFORM_ID) %>% 
+    summarize(., n = n()) %>%
+    {1/.$n} %>% {1/mean(.)}
+  
+  combns[rown, "r"] <- round(r, 2)
+  combns[rown, "rm"] <- torm
+  
+}
+
+# write these results to a table
+write.table(out_dat,
+            "overall.info",
+            col.names = FALSE,
+            row.names = FALSE,
+            sep = "\t", 
+            quote = FALSE)
+
+write.table(combns,
+            "ylocs.info",
+            col.names = FALSE,
+            row.names = FALSE,
+            sep = "\t", 
+            quote = FALSE)
+```
 
 # Single Environment
 See [Jim's GitHub](https://github.com/ncsumaize/Heritability_SAS/blob/master/OneEnvironLatticeHeritability.sas) for better documentation on this code.
