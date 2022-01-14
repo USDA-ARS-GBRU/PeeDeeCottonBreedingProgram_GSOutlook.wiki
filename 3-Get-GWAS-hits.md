@@ -15,3 +15,12 @@ for i in {1..100};
         --adjust > CV_"$i"_GWAS.out; 
 done
 ```
+
+Filter the GWAS hits with p-value < 20% FDR using AWK:
+```bash
+for i in {1..100}; 
+    do for f in ./"$i"/*.assoc.linear.adjusted; 
+        do awk '{ if ($9 < 0.20) {print $2}}' "$f"  > "$f".filt;
+    done; 
+done
+```
