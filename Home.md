@@ -11,7 +11,7 @@ Calculate Heritability using the SAS code from Holland and Nyquist (2004). These
 Significant SNPs are discovered using a 20% FDR threshold from a linear model (5 PCs + SNPs) in PLINK1.9. Filtering is done to include SNPs that are found in 5+ resamples of the model.
 # [4 Get base GS model](https://github.com/USDA-ARS-GBRU/PeeDeeCottonBreedingProgram_GSOutlook/wiki/4-Get-base-GS-model)
 A basic GBLUP-like model is fitted using RKHS in GBLR.
-# [5 Get GS + GWAS model](https://github.com/USDA-ARS-GBRU/PeeDeeCottonBreedingProgram_GSOutlook/wiki#5-get-gs--gwas-model)
+# [5 Get GS + GWAS model](https://github.com/USDA-ARS-GBRU/PeeDeeCottonBreedingProgram_GSOutlook/wiki/5-Get-GS---GWAS-model)
 Significant SNPs are added to the GBLUP model, and we check for model improvement.
 # [6 Get figures](https://github.com/USDA-ARS-GBRU/PeeDeeCottonBreedingProgram_GSOutlook/wiki/6-Get-figures)
 The figures in the paper are rendered using the data from the other parts of the project.
