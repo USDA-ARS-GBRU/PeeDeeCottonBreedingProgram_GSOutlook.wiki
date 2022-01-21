@@ -553,3 +553,5 @@ write.table(yearloc.out,
             quote = FALSE,
             sep = "\t")
 ```
+# Alternative method in R
+You can also just do this in R, using lme4/lmer. Just extract the variance components from summary.
