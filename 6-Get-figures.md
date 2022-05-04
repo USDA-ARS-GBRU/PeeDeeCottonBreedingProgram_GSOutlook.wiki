@@ -1050,3 +1050,89 @@ ggplot(joined,
   xlab("Increase (or decrease) in prediction ability from including the SNP in the model") +
   geom_vline(xintercept=0, col = "red")
 ```
+# Figure S2
+```r
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/calcMeans_GWAS")
+
+library(tidyverse)
+library(ggrepel)
+
+# read in the exclude list
+read.table("../helpers/exclude.txt")$V1 -> excl
+
+read.table("../helpers/trait_dict.txt", comment.char = "$", header = TRUE,
+           sep = "\t") %>%
+  filter(., ! new_name %in% excl) -> trait_dict
+
+read.table("countenv_RMIP5.txt", header = TRUE, sep = "\t") %>% 
+  filter(., TRAIT %in% trait_dict$old_name) -> dat
+dat %>%
+  group_by(., TRAIT, n_env) %>%
+  summarize(., n = n()) %>% filter(., n_env >= 3) %>%
+  as.data.frame(.) %>%
+  group_by(., TRAIT) %>%
+  summarize(., sum = sum(n)) -> sums
+
+# add in traits with zero findings
+dat$TRAIT %>% unique -> trts
+trts <- trts[!trts %in% sums$TRAIT]
+trts <- data.frame("TRAIT" = trts,
+                   "sum" = rep(0, length(trts)))
+sums <- rbind(sums, trts)
+
+# correlate to H2
+heret <- read.table("../calcMeans/heret_overall.txt", header = TRUE) %>%
+  filter(., trait %in% trait_dict$old_name)
+names(heret)[1] <- "TRAIT"
+
+med <- median(heret$H_family) - 0.01
+sums <- left_join(sums, heret)
+ggplot(sums,
+       aes(x = sum,
+           y = H_family)) +
+  geom_point() +
+  theme_bw() +
+  scale_y_continuous(limits = c(0,1),
+                     breaks = seq(0, 1, by = 0.2)) +
+  geom_hline(yintercept = med, 
+             color = "darkorange",
+             lty = "dashed") + 
+  geom_vline(xintercept = 1,
+             color = "blue", 
+             lty = "solid") +
+  theme(text = element_text(size = 24)) +
+  xlab("Number of Significant SNPs in >=3 Environments") +
+  ylab("Trait Heritability") +
+  geom_label_repel(aes(label = paste0(TRAIT, "(", sum, ")")))
+
+# categorize as heret group and > 0 SNPs discovered
+sums$heret_group <- "low"
+sums$heret_group[sums$H_family >= med] <- "high"
+sums$snps_group  <- "none"
+sums$snps_group[sums$sum > 0]  <- "some"
+
+with(sums, fisher.test(x = heret_group,
+                       y = snps_group, alternative = "less",
+                       simulate.p.value = TRUE)) ->fisher.out
+
+fisher.out
+
+# test for differences in mean # of times a SNP was discovered
+read.table("countenv_RMIP5.txt", header = TRUE, sep = "\t") %>% 
+  filter(., TRAIT %in% trait_dict$old_name) -> dat
+
+# copy order from heritability
+heret <- heret[order(heret$H_family) ,]
+
+dat$TRAIT <- factor(dat$TRAIT,
+                    ordered= TRUE,
+                    levels = heret$TRAIT)
+
+ggplot(dat, 
+       aes(x = TRAIT,
+           y = n_env)) +
+  theme_bw() +
+  scale_y_continuous(breaks = 1:14, limits = c(1,14)) +
+  geom_violin(trim = TRUE, scale = "count", bw = 1) +
+  geom_boxplot(width = 0.07)
+```
