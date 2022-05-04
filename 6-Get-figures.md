@@ -293,7 +293,7 @@ for (i in seq_along(strips)) {
 
 plot(g)
 ```
-# Figure 3 (and some other visualizations to check BGLR output)
+# Figure 3 & 4 (and some other visualizations to check BGLR output)
 ```r
 library(tidyverse)
 
