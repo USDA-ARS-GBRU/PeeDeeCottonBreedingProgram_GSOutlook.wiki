@@ -1,8 +1,6 @@
 0 Process input data
 
 # Arrange the phenotypic data for SAS
-
-# Arrange the phenotypic data for PLINK
 ```r
 library(tidyverse)
 
