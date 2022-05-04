@@ -293,3 +293,664 @@ for (i in seq_along(strips)) {
 
 plot(g)
 ```
+# Figure 3 (and some other visualizations to check BGLR output)
+```r
+library(tidyverse)
+
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/calcMeans_GS")
+
+
+all_data <- read.table("../GWAS_repeat/data/imputed.PD.final.traw", header = TRUE,
+                       check.names = FALSE)[, -c(3)]
+
+names(all_data)[6:ncol(all_data)] <- substr(names(all_data[6:ncol(all_data)]),
+                                            start = 4,
+                                            stop = nchar(names(all_data[6:ncol(all_data)])))
+
+rownames(all_data) <- all_data$SNP
+
+all_data <- data.matrix(all_data[, 6:ncol(all_data)])
+# expand by all the potential phenotypes
+all_pheno <- read.table("../calcMeans/phenoMat.txt", 
+                        sep = "\t", header = TRUE,
+                        na.strings = c("-9", NA),
+                        check.names = FALSE)
+
+all_pheno <- data.matrix(all_pheno)
+
+# rescale each phenotype
+all_pheno[,] <- apply(all_pheno, MARGIN = 2, 
+                      scale)
+
+# make sure the rows match :P
+all_pheno <- all_pheno[colnames(all_data),]
+all(colnames(all_data) == rownames(all_pheno))
+
+CV_test_list <- list()
+
+# get the tested indiv
+for (CV in 1:100) {
+  this.Indivs <- read.table(paste0("../GWAS_repeat/indivs/", CV, ".txt"), header = FALSE,
+                            check.names = FALSE)[, c(2), drop = TRUE]
+  
+  CV_test_list[[CV]] <- this.Indivs
+}
+rm(this.Indivs)
+
+# read in the CV_pred_vals
+CV_pred_vals <- list()
+
+for (CV in 1:100) {
+  this.preds <- read.table(paste0("G:/tmp/gs/out/GBLUP_preds_CV_", CV,".txt"),
+                           sep = "\t", header = TRUE, check.names = FALSE)
+  rownames(this.preds) <- this.preds[, c(1), drop = TRUE]
+  this.preds <- data.matrix(this.preds[, -c(1)])
+  CV_pred_vals[[CV]] <- this.preds
+}
+
+
+for (CV in 1:100) {
+  # set all the training data points to NAs
+  CV_censor <- CV_test_list[[CV]]
+  
+  CV_pred_vals[[CV]][CV_censor, ] <- NA
+}
+
+
+# store CORs
+CV_corr <- list()
+for (CV in 1:100) {
+  print(CV)
+  this.pred <- CV_pred_vals[[CV]]
+
+  # CV yHat along rows; actual along columns
+  this.mat <- matrix(data = NA, nrow = ncol(all_pheno), ncol = ncol(all_pheno),
+                     dimnames = list(colnames(all_pheno), colnames(all_pheno)))
+  for (obs in colnames(this.pred)) {
+    for (exp in colnames(all_pheno)) {
+      # skip if all values are NA
+      if (all(is.na(this.pred[, obs]))) {next}
+      this.mat[obs, exp] <- cor(this.pred[, obs],
+                                all_pheno[, exp],
+                                use = "complete.obs")
+    }
+  }
+  CV_corr[[CV]] <- this.mat
+}
+
+# save the correlations for later use so we don't have to process all these
+# files again
+save(CV_corr, file = "corrs.RData")
+
+load("corrs.RData")
+
+# grab the tests where train and test location/trait are the same
+diags <- lapply(CV_corr, diag) %>% do.call(rbind, .)
+
+diags %>%
+  data.frame(., check.names = FALSE) %>%
+  add_column(., "CV" = 1:100, .before = 1) %>%
+  pivot_longer(., cols = 2:ncol(.),
+               names_to = c("YEARLOC_TRAIT"),
+               values_to = "r") %>%
+  separate(., YEARLOC_TRAIT, into = c("YEARLOC", "TRAIT"),
+           extra = "merge") -> diag_long
+
+write.table(diag_long, file = "all_r_self.txt",
+            sep = "\t",
+            col.names = TRUE,
+            row.names = FALSE, quote = FALSE)
+
+# read in the file to make sure we're working with a "fresh" copy
+read.table("all_r_self.txt", 
+           header = TRUE) -> diag_long
+
+# convert to a large table, with the mean for each combination
+diag_long %>%
+  group_by(., TRAIT, YEARLOC) %>%
+  summarize(mean = mean(r, na.rm = TRUE)) %>%
+  as.data.frame %>% 
+  pivot_wider(., names_from = YEARLOC, values_from = mean) %>% 
+  relocate(., OVERALL, .after = TRAIT) %>%
+  write.table(., "all_r_self_reformat.txt", sep =  "\t", row.names = FALSE,
+              col.names = TRUE, quote = FALSE)
+
+# divide by sqrt heritability here
+herit.overall  <- read.table("../calcMeans/heret_overall.txt", sep = "\t",
+                            header = TRUE)
+herit.yearloc <- read.table("../calcMeans/heret_yearloc.txt", sep = "\t",
+                             header = TRUE) %>%
+  separate(., yearloc_trait, into = c("yearloc", "trait"),
+           extra = "merge")
+
+# set those with heret < 0.01 as NA
+herit.yearloc[herit.yearloc < 0.01] <- NA
+
+herits <- rbind(cbind(data.frame("yearloc" = rep("OVERALL", nrow(herit.overall))),
+                      herit.overall),
+                herit.yearloc)
+
+colnames(herits)[1:2] <- c("YEARLOC", "TRAIT")
+
+diag_long.rescaled <- left_join(diag_long, herits)
+diag_long.rescaled$r_rescaled <- with(diag_long.rescaled, r / sqrt(H_family))
+
+# fix values < 0 or > 1
+diag_long.rescaled$r_rescaled[diag_long.rescaled$r_rescaled < 0] <- 0
+diag_long.rescaled$r_rescaled[diag_long.rescaled$r_rescaled > 1] <- 1
+
+# now save the rescaled file
+write.table(diag_long.rescaled, file = "all_r_self_byheret.txt",
+            sep = "\t",
+            col.names = TRUE,
+            row.names = FALSE, quote = FALSE)
+
+# now make the reformat file
+diag_long.rescaled %>%
+  group_by(., TRAIT, YEARLOC) %>%
+  summarize(mean = mean(r_rescaled, na.rm = TRUE)) %>%
+  as.data.frame %>% 
+  pivot_wider(., names_from = YEARLOC, values_from = mean) %>% 
+  relocate(., OVERALL, .after = TRAIT) %>%
+  write.table(., "all_r_self_reformat_byheret.txt", sep =  "\t", row.names = FALSE,
+              col.names = TRUE, quote = FALSE)
+
+# reload the trait_dict, for labelling the plot
+read.table("../helpers/trait_dict.txt", sep = "\t", header = TRUE,
+           comment.char = "$") -> trait_dict
+
+# replace traits with readable names
+diag_long.rescaled$TRAIT <- factor(trait_dict[match(diag_long.rescaled$TRAIT, 
+                                                    trait_dict$old_name),
+                                   "short_name"],
+                        ordered = TRUE,
+                        levels = trait_dict$short_name)
+
+# set the YEARLOCs so theyre in some kind of order
+YEARLOC.ord <- c("OVERALL",
+                 sort(unique(diag_long.rescaled$YEARLOC)[unique(diag_long.rescaled$YEARLOC) != "OVERALL"]))
+diag_long.rescaled$YEARLOC <- factor(diag_long.rescaled$YEARLOC,
+                                     ordered = TRUE, 
+                                     levels = YEARLOC.ord)
+
+library(ggh4x)
+# plot the results
+p <- ggplot(diag_long.rescaled, 
+       aes(x = YEARLOC, y = r_rescaled, fill = YEARLOC)) +
+  geom_boxplot() +
+  facet_wrap(~TRAIT, labeller = label_wrap_gen(10),
+             nrow = 4) +
+  scale_fill_manual(values = c("black",
+                               "lightblue", "cadetblue", "cadetblue4",
+                               "lightgreen", "green", "darkgreen",
+                               "lightpink", "lightpink3",
+                               "orange", "darkorange",
+                               "orchid", "purple",
+                               "peru", "saddlebrown")) +
+  theme_bw() +
+  theme(text = element_text(size = 15),
+        axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_hline(yintercept = 0, linetype = "solid", 
+             color = "red") +
+  geom_hline(yintercept = 0.5, linetype = "dashed",
+             color = "black") +
+  geom_hline(yintercept = 0.7, linetype = "twodash",
+             color = "darkgreen") +
+  ggtitle("Prediction Ability, Rescaled by Square Root of Heritability")
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+
+# repair the colors so theyre taken correctly
+# get the vector
+color.vec <- rev(trait_dict$color)
+color.vec <- c(color.vec[7:1],
+               color.vec[14:8],
+               color.vec[21:15],
+               color.vec[28:22])
+
+# # # to test what order the color should be in, try this palette
+# color.vec <- apply(colorRamp(c("white", "black"))(1:28/28),
+#                    MARGIN = 1,
+#                    FUN = function(x) rgb(x[1], x[2], x[3], maxColorValue = 255))
+ct = 0
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i, k, l))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec[i]
+}
+
+plot(g)
+
+# now plot without rescaling
+p <- ggplot(subset(diag_long.rescaled, subset = !is.na(H_family)), 
+            aes(x = YEARLOC, y = r, fill = YEARLOC)) +
+  geom_boxplot() +
+  facet_wrap(~TRAIT, labeller = label_wrap_gen(10),
+             nrow = 4) +
+  scale_fill_manual(values = c("black",
+                               "lightblue", "cadetblue", "cadetblue4",
+                               "lightgreen", "green", "darkgreen",
+                               "lightpink", "lightpink3",
+                               "orange", "darkorange",
+                               "orchid", "purple",
+                               "peru", "saddlebrown")) +
+  theme_bw() +
+  theme(text = element_text(size = 15),
+        axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_hline(yintercept = 0, linetype = "solid", 
+             color = "red") +
+  geom_hline(yintercept = 0.5, linetype = "dashed",
+             color = "black") +
+  geom_hline(yintercept = 0.7, linetype = "twodash",
+             color = "darkgreen") +
+  ggtitle("Prediction Ability")
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+
+# repair the colors so theyre taken correctly
+# get the vector
+color.vec <- rev(trait_dict$color)
+color.vec <- c(color.vec[7:1],
+               color.vec[14:8],
+               color.vec[21:15],
+               color.vec[28:22])
+
+# # # to test what order the color should be in, try this palette
+# color.vec <- apply(colorRamp(c("white", "black"))(1:28/28),
+#                    MARGIN = 1,
+#                    FUN = function(x) rgb(x[1], x[2], x[3], maxColorValue = 255))
+ct = 0
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i, k, l))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec[i]
+}
+
+plot(g)
+
+# make a bar chart that just uses the "overall" data, both byheret and not
+diag_long.rescaled.overall <- subset(diag_long.rescaled,
+                                     subset = YEARLOC == "OVERALL")
+
+diag_long.rescaled.overall %<>%
+  group_by(., TRAIT) %>%
+  summarize(., r_mean = mean(r), r_error = sqrt(var(r))/sqrt(n()),
+            r_rescaled_mean = mean(r_rescaled),
+            r_rescaled_error = sqrt(var(r_rescaled))/sqrt(n()))
+
+ggplot(diag_long.rescaled.overall,
+       aes(x = TRAIT,
+           y = r_mean)) +
+  geom_bar(stat = "identity",
+           width = 0.7) +
+  theme_bw() +
+  theme(text = element_text(size = 18),
+        axis.text.x = element_text(angle = 90, hjust = 1,
+                                   vjust = 0),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_errorbar(aes(x = TRAIT,
+                    ymin = r_mean - r_error,
+                    ymax = r_mean + r_error),
+                width = 0.5) +
+  ggtitle("Mean Prediction Ability for Overall Means, not rescaled") +
+  ylim(0, 1)
+
+ggplot(diag_long.rescaled.overall,
+       aes(x = TRAIT,
+           y = r_rescaled_mean)) +
+  geom_bar(stat = "identity",
+           width = 0.7) +
+  theme_bw() +
+  theme(text = element_text(size = 18),
+        axis.text.x = element_text(angle = 90, hjust = 1,
+                                   vjust = 0),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_errorbar(aes(x = TRAIT,
+                    ymin = r_rescaled_mean - r_rescaled_error,
+                    ymax = r_rescaled_mean + r_rescaled_error),
+                width = 0.5) +
+  ggtitle("Mean Prediction Ability for Overall Means, Rescaled by Square Root of Heritability")+
+  ylim(0, 1)
+
+### now replot, but exclude the eight traits that will only be in the supplm.
+exclude <- read.table("../helpers/exclude.txt")$V1
+diag_long.rescaled.excl <- subset(diag_long.rescaled,
+      subset = ! TRAIT %in% trait_dict[match(exclude, trait_dict$new_name),
+                                       "short_name"])
+
+
+p <- ggplot(diag_long.rescaled.excl, 
+            aes(x = YEARLOC, y = r_rescaled, fill = YEARLOC)) +
+  geom_boxplot() +
+  facet_wrap(~TRAIT, labeller = label_wrap_gen(20),
+             nrow = 3) +
+  scale_fill_manual(values = c("black",
+                               "lightblue", "cadetblue", "cadetblue4",
+                               "lightgreen", "green", "darkgreen",
+                               "lightpink", "lightpink3",
+                               "orange", "darkorange",
+                               "orchid", "purple",
+                               "peru", "saddlebrown")) +
+  theme_bw() +
+  theme(text = element_text(size = 15),
+        axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_hline(yintercept = 0, linetype = "solid", 
+             color = "red") +
+  geom_hline(yintercept = 0.5, linetype = "dashed",
+             color = "black") +
+  geom_hline(yintercept = 0.7, linetype = "twodash",
+             color = "darkgreen") +
+  ggtitle("Prediction Ability, Rescaled by Square Root of Heritability")
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+
+# repair the colors so theyre taken correctly
+# get the vector
+color.vec <- subset(trait_dict, subset = ! new_name %in% exclude,
+                    select = color, drop = TRUE)
+color.vec <- rev(color.vec)
+color.vec <- c(color.vec[6:1], "white",
+               color.vec[13:7],
+               color.vec[20:14])
+
+ct = 0
+
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec[i]
+}
+
+plot(g)
+
+# now plot without rescaling
+p <- ggplot(subset(diag_long.rescaled.excl, subset = !is.na(H_family)), 
+            aes(x = YEARLOC, y = r, fill = YEARLOC)) +
+  geom_boxplot() +
+  facet_wrap(~TRAIT, labeller = label_wrap_gen(20),
+             nrow = 3) +
+  scale_fill_manual(values = c("black",
+                               "lightblue", "cadetblue", "cadetblue4",
+                               "lightgreen", "green", "darkgreen",
+                               "lightpink", "lightpink3",
+                               "orange", "darkorange",
+                               "orchid", "purple",
+                               "peru", "saddlebrown")) +
+  theme_bw() +
+  theme(text = element_text(size = 18),
+        axis.text.x = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank()) +
+  geom_hline(yintercept = 0, linetype = "solid", 
+             color = "red") +
+  geom_hline(yintercept = 0.5, linetype = "dashed",
+             color = "black") +
+  geom_hline(yintercept = 0.7, linetype = "twodash",
+             color = "darkgreen") +
+  ggtitle("Prediction Ability for Environment and Overall Means") +
+  xlab("Environment") +
+  ylab("Prediction Ability")
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+ct = 0
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i, k, l))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec[i]
+}
+
+plot(g)
+
+# make a bar chart that just uses the "overall" data, both byheret and not
+diag_long.rescaled.overall.excl <- subset(diag_long.rescaled.overall,
+          subset = ! TRAIT %in% trait_dict[match(exclude, trait_dict$new_name),
+                                           "short_name"])
+
+# for plotting all
+# diag_long.rescaled.overall.excl <- diag_long.rescaled.overall
+
+# manually make this data longer
+diag.1 <- cbind(data.frame(method = rep("unscaled", 
+                                        nrow(diag_long.rescaled.overall.excl))),
+                diag_long.rescaled.overall.excl[, 1:3])
+diag.2 <- cbind(data.frame(method = rep("rescaled", 
+                                        nrow(diag_long.rescaled.overall.excl))),
+                diag_long.rescaled.overall.excl[, c(1,4:5)])
+names(diag.1) <- c("method",
+                   "TRAIT",
+                   "r",
+                   "r_error")
+names(diag.2) <- c("method",
+                   "TRAIT",
+                   "r",
+                   "r_error")
+diag_long.rescaled.overall.excl <- rbind(diag.1, diag.2)
+
+rm(diag.1)
+rm(diag.2)
+
+diag_long.rescaled.overall.excl$method <- factor(diag_long.rescaled.overall.excl$method ,
+                                                 ordered = TRUE,
+                                                 levels = c("rescaled", 
+                                                            "unscaled"))
+
+diag_long.rescaled.overall.excl$TRAIT <- factor(diag_long.rescaled.overall.excl$TRAIT,
+                                                ordered = TRUE,
+                                                levels = rev(levels(diag_long.rescaled.overall.excl$TRAIT)))
+
+# group by trait type 
+diag_long.rescaled.overall.excl$TYPE <- rep(c(rep("AFIS", 6),
+                                          rep("HVI", 6),
+                                          rep("Seed\nContent", 2),
+                                          rep("Yield", 6)),2)
+
+# FOR PLOTTING ALL
+# diag_long.rescaled.overall.excl$TYPE <- rep(c(rep("AFIS", 9),
+#                                               rep("HVI", 8),
+#                                               "Height",
+#                                               rep("Seed\nContent", 2),
+#                                               rep("Yield", 8)),2)
+
+
+# ggplot(diag_long.rescaled.overall.excl,
+#        aes(x = TRAIT,
+#            y = r,
+#            fill = method, group = method)) +
+#   geom_bar(stat = "identity",
+#            width = 0.7,
+#            position = position_dodge(.7)) +
+#   # scale_fill_manual(values = c("#F98125", "#2C599D")) +
+#   theme_bw() +
+#   theme(text = element_text(size = 22),
+#         axis.text.x = element_text(angle = 0, hjust = 0.5,
+#                                    vjust = 0)) +
+#   geom_errorbar(aes(x = TRAIT,
+#                     ymin = r - r_error,
+#                     ymax = r + r_error,
+#                     group = method),
+#                 width = 0.5,
+#                 inherit.aes = TRUE,
+#                 position = position_dodge(.7)) +
+#   ggtitle("Prediction Ability for Overall Means") +
+#   ylim(0, 1) + coord_flip() +
+#   ylab("Prediction Ability") +
+#   facet_wrap(~TYPE, scales = "free_y",nrow = 4,
+#              strip.position = "right")
+
+pivot_wider(diag_long.rescaled.overall.excl,
+            names_from = method,
+            values_from = c(r, r_error)) -> a
+
+# attach the heritabilities
+herit.overall %>% left_join(., trait_dict,
+                            by = c("trait" = "old_name")) %>%
+  select(., short_name, H_family) %>%
+  mutate(., max_ = sqrt(H_family)) %>%
+  right_join(., a, by = c("short_name" = "TRAIT")) -> a_temp
+
+a$max_ <- a_temp[match(a$TRAIT, a_temp$short_name), "max_"]
+
+p <- ggplot(a,
+       aes(y = TRAIT,
+           x = r_unscaled)) +
+  geom_bar(stat = "identity",
+           width = 0.7,
+           position = position_dodge(.7)) +
+  # scale_fill_manual(values = c("#F98125", "#2C599D")) +
+  theme_bw() +
+  theme(text = element_text(size = 22),
+        strip.text.y = element_text(angle = 0)) +
+  geom_errorbar(aes(y = TRAIT,
+                    xmin = r_unscaled - r_error_unscaled,
+                    xmax = r_unscaled + r_error_unscaled),
+                width = 0.5,
+                inherit.aes = TRUE,
+                position = position_dodge(.7)) +
+  ggtitle("Prediction Ability for Overall Means") +
+  geom_point(aes(y = TRAIT,
+                 x = max_),
+             pch = 18,
+             size = 5,
+             col = "red") +
+  xlim(0, 1) +
+  xlab("Prediction Ability") +
+  ylab("Trait") +
+  facet_grid(TYPE ~ ., scales = "free_y", space = "free_y")
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+ct = 0
+
+color.vec.new <- unique(trait_dict$color)[c(1:2, 4:5)]
+
+# FOR PLOTTING ALL
+# color.vec.new <- unique(trait_dict$color)[c(1,3,2,4,5)]
+
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i, k, l))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec.new[i]
+}
+
+plot(g)
+
+# now color the boxes!
+
+# make a table that has the heritabilities
+herit.overall %>%
+  left_join(., trait_dict, by = c("trait" = "old_name")) %>%
+  filter(., ! new_name %in% exclude) %>%
+  {.[, c("short_name", "H_family", "H_family_SE")]} %>%
+  mutate(., H_family = round(H_family, 2),
+         H_family_SE = round(H_family_SE, 2)) -> herit.overall.tab
+
+rownames(herit.overall.tab) <- herit.overall.tab$short_name
+
+# match consistent ordering
+herit.overall.tab[trait_dict$short_name[trait_dict$short_name %in% herit.overall.tab$short_name],] -> herit.overall.tab
+
+write.table(herit.overall.tab,
+            "../calcMeans/herit_table.txt",
+            sep = "\t",
+            row.names = FALSE,
+            col.names = TRUE,
+            quote = FALSE)
+
+
+# filter trait dict to just be our 20 traits; skip for ALL
+trait_dict <- subset(trait_dict, subset = ! new_name %in% exclude)
+
+
+# calculate variance for the cross validation accuracies
+# use diag_long
+subset(diag_long, subset = YEARLOC == "OVERALL" & TRAIT %in% trait_dict$old_name) %>%
+  group_by(., TRAIT) %>%
+  summarize(., mean = mean(r), std_dev = sqrt(var(r))) %>%
+  mutate(., mean = round(mean, 3), std_dev = round(std_dev, 3)) %>%
+  as.data.frame -> diag_long.overall
+
+# reorder to match trait_dict
+rownames(diag_long.overall) <- trait_dict[match(diag_long.overall$TRAIT,
+                                                trait_dict$old_name),
+                                          "new_name"]
+diag_long.overall[trait_dict$new_name, ] -> diag_long.overall
+diag_long.overall$TRAIT <- trait_dict$short_name
+
+write.table(diag_long.overall, "overall_mean-and-stdev.txt",
+              sep = "\t", row.names = FALSE,
+              col.names = TRUE, quote = FALSE)
+
+subset(diag_long, subset = YEARLOC != "OVERALL" & TRAIT %in% trait_dict$old_name) %>%
+  group_by(., TRAIT) %>%
+  summarize(., mean = mean(r), std_dev = sqrt(var(r))) %>%
+  mutate(., mean = round(mean, 3), std_dev = round(std_dev, 3)) %>%
+  as.data.frame -> diag_long.yearloc
+
+rownames(diag_long.yearloc) <- trait_dict[match(diag_long.yearloc$TRAIT,
+                                                trait_dict$old_name),
+                                          "new_name"]
+diag_long.yearloc[trait_dict$new_name, ] -> diag_long.yearloc
+diag_long.yearloc$TRAIT <- trait_dict$short_name
+
+write.table(diag_long.overall, "yearloc_mean-and-stdev.txt",
+            sep = "\t", row.names = FALSE,
+            col.names = TRUE, quote = FALSE)
+
+# cbind these together to make a single table
+colnames(diag_long.overall)[2:3] <- c("Overall_mean",
+                                      "Overall_stdev")
+colnames(diag_long.yearloc)[2:3] <- c("Yearloc_mean",
+                                      "Yearloc_stdev")
+
+diag_long.both <- left_join(diag_long.overall, diag_long.yearloc)
+write.table(diag_long.both, "both_mean-and-stdev.txt",
+            sep = "\t", row.names = FALSE,
+            col.names = TRUE, quote = FALSE)
+# now do the same for yearloc
+# subset(diag_long, subset = YEARLOC != "OVERALL" & TRAIT %in% trait_dict$old_name) %>%
+#   group_by(., TRAIT, YEARLOC) %>%
+#   summarize(., mean = mean(r), std_dev = sqrt(var(r))) %>%
+#   mutate(., mean = round(mean, 3), std_dev = round(std_dev, 3)) %>%
+#   as.data.frame %>% pivot_wider(., names_from = YEARLOC,
+#                                 values_from = c(mean, std_dev),
+#                                 names_glue = "{YEARLOC}_{.value}",
+#                                 names_sort = TRUE)-> diag_long.yearloc
+# 
+# rownames(diag_long.yearloc) <- trait_dict[match(diag_long.yearloc$TRAIT,
+#                                                 trait_dict$old_name),
+#                                           "new_name"]
+# diag_long.yearloc[trait_dict$new_name, ] -> diag_long.overall
+# diag_long.yearloc$TRAIT <- trait_dict$short_name
+```
