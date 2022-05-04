@@ -954,3 +954,99 @@ write.table(diag_long.both, "both_mean-and-stdev.txt",
 # diag_long.yearloc[trait_dict$new_name, ] -> diag_long.overall
 # diag_long.yearloc$TRAIT <- trait_dict$short_name
 ```
+# Figure 5
+```r
+library(tidyverse)
+library(data.table)
+
+# get the fnames
+
+traits <- list.files("G:/tmp/gsgwas/data_fdr20/1")
+traits <- separate(data.frame(traits = traits), traits, sep = "\\.",
+         into = c("plink", "trait"))[, 2, drop = TRUE] 
+
+# # build a df 
+# collector <- data.frame()
+# 
+# lvl <- "05"
+# lvl.end <- "3"
+# 
+# # repeat for 20 "", 05 3, and 01 4
+# 
+# for (CV in 1:100) {
+#   for (trait in traits) {
+#     if (file.size(paste0("G:/tmp/gsgwas/data_fdr", lvl, "/", CV, "/plink_",
+#                          CV, ".", trait, ".assoc.linear.adjusted.filt",
+#                          lvl.end)) == 0) {next}
+#     dat <- fread(file = paste0("G:/tmp/gsgwas/data_fdr", lvl, "/", CV, "/plink_",
+#                                CV, ".", trait, ".assoc.linear.adjusted.filt",
+#                                lvl.end),
+#                  header = FALSE)$V1
+#     if (length(dat) == 0) {next}
+#     # build the entry
+#     this.df <- data.frame(CV = rep(CV, length(dat)),
+#                           trait = rep(trait, length(dat)),
+#                           SNP = dat,
+#                           level = rep(paste0(lvl, "% FDR"),
+#                                       length(dat)))
+#     collector <- rbind(collector, this.df)
+#   }
+# }
+# 
+# write.table(collector, "G:/tmp/gsgwas/FDR05.txt",
+#             sep = "\t",
+#             col.names = TRUE,
+#             row.names = FALSE,
+#             quote = FALSE)
+setwd("G:/tmp/gsgwas/")
+
+FDR.01 <- read.table("FDR01.txt", sep = "\t", header = TRUE)
+FDR.05 <- read.table("FDR05.txt", sep = "\t", header = TRUE)
+FDR.20 <- read.table("FDR20.txt", sep = "\t", header = TRUE)
+
+rbind(FDR.01, FDR.05, FDR.20) %>%
+  group_by(., trait, SNP, level) %>%
+  summarize(., n_signif = n()) %>%
+  filter(., n_signif >= 5) %>%
+  as.data.frame -> a
+
+rbind(FDR.01, FDR.05, FDR.20) %>%
+  group_by(., trait, SNP, level) %>%
+  summarize(., n_signif = n()) %>%
+  filter(., n_signif >= 25) %>%
+  as.data.frame -> b
+# read in the benefits file
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/calcMeans_GS-GWAS-byFDR/")
+
+benefits <- read.table("../calcMeans_GS-GWAS4/benefits.txt", sep = "\t", header = TRUE)
+
+joined.a <- left_join(a, benefits,
+                    by = c("trait" = "YLOC_TRAIT",
+                           "SNP" = "SNP")) %>%
+  filter(., !is.na(benefit)) %>%
+  add_column(., RMIP = "RMIP_5%")
+
+joined.b <- left_join(b, benefits,
+                    by = c("trait" = "YLOC_TRAIT",
+                           "SNP" = "SNP")) %>%
+  filter(., !is.na(benefit)) %>%
+  add_column(., RMIP = "RMIP_25%")
+
+joined <- rbind(joined.a, joined.b)
+
+joined$RMIP <- factor(joined$RMIP,
+                      ordered = TRUE,
+                      levels = c("RMIP_25%",
+                                 "RMIP_5%"))
+
+ggplot(joined,
+       aes(x = benefit)) +
+  geom_histogram(bins = 100) +
+  facet_wrap(level~RMIP, scales = "free_y", nrow = 3) +
+  theme_bw() +
+  xlim(-0.5, 0.5) +
+  theme(text = element_text(size = 18)) +
+  ylab("Number of tests (SNP - Trait - Environment)\nwith benefit in this range") +
+  xlab("Increase (or decrease) in prediction ability from including the SNP in the model") +
+  geom_vline(xintercept=0, col = "red")
+```
