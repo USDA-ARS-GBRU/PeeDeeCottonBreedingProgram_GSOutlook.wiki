@@ -1136,3 +1136,138 @@ ggplot(dat,
   geom_violin(trim = TRUE, scale = "count", bw = 1) +
   geom_boxplot(width = 0.07)
 ```
+# Figure S5
+```
+setwd("I:/My Drive/Grant_Billings_SharedWorkingFolder/PD_Paper2/GWAS_repeat")
+
+library(tidyverse)
+
+all_pheno <- read.table("../calcMeans/phenoMat.txt", 
+                        sep = "\t", header = TRUE,
+                        na.strings = c("-9", NA),
+                        check.names = FALSE)
+# rownames(all_pheno) <- all_pheno[, c(1), drop = TRUE]
+
+# all_pheno <- data.matrix(all_pheno[, -c(1)])
+all_pheno <- data.matrix(all_pheno) %>% scale
+# all_pheno <- data.matrix(all_pheno)
+# all_pheno <- data.matrix(all_pheno) %>% scale(., scale = FALSE)
+
+#BVs
+BVs <- all_pheno[, grepl("ALLYEAR_ALLLOC", colnames(all_pheno))] %>%
+  as.data.frame %>%
+  rownames_to_column(., "Line") %>%
+  pivot_longer(., 2:ncol(.), names_to = "YEAR_LOC_TRAIT",
+               values_to = "BV") %>%
+  separate(., YEAR_LOC_TRAIT, 
+           into = c("Overall_Year", "Overall_Loc", "TRAIT"), 
+           extra = "merge")
+
+# figure out the ones that are year means
+which.trialmeans <- subset(colnames(all_pheno),
+                           subset = ! grepl("ALLYEAR", colnames(all_pheno)) &
+                             ! grepl("ALLLOC", colnames(all_pheno)))
+
+TMs <-  all_pheno[, which.trialmeans] %>%
+  as.data.frame %>%
+  rownames_to_column(., "Line") %>%
+  pivot_longer(., 2:ncol(.), names_to = "YEAR_LOC_TRAIT",
+               values_to = "trial_means") %>%
+  separate(., YEAR_LOC_TRAIT, 
+           into = c("YEAR", "LOC", "TRAIT"), 
+           extra = "merge")
+
+# attach them together
+TMs.BVs <- left_join(TMs, BVs, by = c("Line" = "Line", "TRAIT" = "TRAIT"))
+
+# repair trait names
+read.table("trait_dict.txt", header = TRUE, sep = "\t", comment.char = "$") -> trait_dict
+names(trait_dict)[1] <- "TRAIT"
+
+TMs.BVs$TRAIT <- factor(trait_dict[match(TMs.BVs$TRAIT,
+                                               trait_dict$TRAIT),
+                                         "short_name"],
+                              ordered = TRUE, 
+                              levels = trait_dict$short_name)
+
+# get correlations
+TMs.BVs %>% group_by(., TRAIT) %>%
+  # summarize(., label = summary(lm(trial_means ~ 
+  #                                   BV))$r.squared,
+  #           pval = summary(lm(trial_means ~ 
+  #                               BV))$coef[2,4],
+  #           trial_means = max(trial_means, na.rm = TRUE) - 0.5,
+  #           BV = min(BV, na.rm = TRUE)) %>%
+  # mutate(., label = paste0("R²=", format(round(label,2), nsmall=2))) %>%
+  summarize(., label = cor(trial_means, BV, use = "complete.obs"),
+            trial_means = max(trial_means, na.rm = TRUE) - 0.5,
+            BV = min(BV, na.rm = TRUE)) %>%
+  mutate(., label = paste0("r=", format(round(label,2), nsmall=2))) %>%
+  as.data.frame -> R.vals
+
+
+p <- ggplot(TMs.BVs, aes(x = BV, y = trial_means, color = LOC, pch = YEAR)) +
+  geom_point(size = 1) +
+  facet_wrap(~TRAIT, nrow = 4, scale = "free",
+             labeller = label_wrap_gen(16)) +
+  theme_bw() +
+  theme(text = element_text(size = 14))  +
+  geom_smooth(aes(x = BV, y = trial_means),
+              color = "black",
+              inherit.aes = FALSE, se = FALSE, na.rm = TRUE,
+              method = "lm") +
+  geom_text(data = R.vals, aes(color = NULL, pch = NULL, label  = label),
+            hjust = 0,
+            size = 4,
+            inherit.aes = TRUE, 
+            show.legend = FALSE) +
+  xlab("Breeding Value (Least Squares Mean Modelled from All Data)") +
+  ylab("Trial Mean")
+
+
+g <- ggplot_gtable(ggplot_build(p))
+strips <- which(grepl('strip-', g$layout$name))
+
+ct = 0
+# repair the colors so theyre taken correctly
+# get the vector
+color.vec <- c(trait_dict$color[22:28],
+               trait_dict$color[15:21],
+               trait_dict$color[8:14],
+               trait_dict$color[1:7])
+
+for (i in seq_along(strips)) {
+  k <- which(grepl('rect', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  l <- which(grepl('titleGrob', g$grobs[[strips[i]]]$grobs[[1]]$childrenOrder))
+  if (length(k) == 0) {next}
+  ct = ct+1
+  print(paste(ct, i))
+  g$grobs[[strips[i]]]$grobs[[1]]$children[[k]]$gp$fill <- color.vec[i]
+}
+
+plot(g)
+
+# grab het perc
+het.perc <- read.table("../het_perc.txt", sep = "\t", header = TRUE)
+
+# are they all there?
+unique(TMs.BVs$Line)[!unique(TMs.BVs$Line) %in% het.perc$Line]
+
+# calculate group-wise variance for each line-trait
+TMs.BVs %>%
+  left_join(het.perc) %>%
+  group_by(., Line, TRAIT, BV, het) %>%
+  summarize(., var = var(trial_means, na.rm = TRUE)) %>%
+  data.frame -> TMs.BVs.var
+
+ggplot(TMs.BVs.var, 
+       aes(x = het, 
+           y = var)) +
+  geom_point() +
+  facet_wrap(~TRAIT) +
+  geom_smooth(aes(x = het, 
+                  y = var),
+              color = "black",
+              inherit.aes = FALSE, se = FALSE, na.rm = TRUE,
+              method = "lm")
+```
