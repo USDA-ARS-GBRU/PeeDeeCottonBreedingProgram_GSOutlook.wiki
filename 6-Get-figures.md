@@ -712,7 +712,7 @@ p <- ggplot(subset(diag_long.rescaled.excl, subset = !is.na(H_family)),
              color = "darkgreen") +
   ggtitle("Prediction Ability for Environment and Overall Means") +
   xlab("Environment") +
-  ylab("Prediction Ability")
+  scale_y_continuous(labels = signs::signs_format(), name = "Prediction Ability")
 
 g <- ggplot_gtable(ggplot_build(p))
 strips <- which(grepl('strip-', g$layout$name))
