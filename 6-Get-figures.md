@@ -1044,7 +1044,7 @@ ggplot(joined,
   geom_histogram(bins = 100) +
   facet_wrap(level~RMIP, scales = "free_y", nrow = 3) +
   theme_bw() +
-  xlim(-0.5, 0.5) +
+  scale_x_continuous(labels = signs::signs_format(), limits = c(-0.5, 0.5)) +
   theme(text = element_text(size = 18)) +
   ylab("Number of tests (SNP - Trait - Environment)\nwith benefit in this range") +
   xlab("Increase (or decrease) in prediction ability from including the SNP in the model") +
